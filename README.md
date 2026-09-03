@@ -4,6 +4,13 @@ A lightweight AR drawing and tracing projector for your phone. Point the camera 
 
 **No build step.** Plain HTML, CSS and JavaScript.
 
+<p>
+  <img src="docs/empty.png" width="200" alt="Empty state">
+  <img src="docs/ready.png" width="200" alt="Sketch loaded">
+  <img src="docs/locked.png" width="200" alt="Overlay locked with registration marks">
+  <img src="docs/focus.png" width="200" alt="Focus mode with grid">
+</p>
+
 ## Features
 
 - Live rear camera feed that covers the screen, with a one-tap switch to the front camera
