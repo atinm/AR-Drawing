@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Tracer — AR drawing projector</title>
+  <meta name="description" content="Project any sketch over your camera and trace it onto paper. Runs entirely on your phone, works offline.">
+  <meta name="theme-color" content="#0b0c0f">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tracer">
+  <meta name="format-detection" content="telephone=no">
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="app" data-state="boot">
+
+    <!-- Live camera -->
+    <video id="cam" class="cam" autoplay playsinline muted></video>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <!-- Gesture surface + overlay -->
+    <div id="stage" class="stage" aria-label="Tracing surface">
+      <div id="grid" class="grid" hidden aria-hidden="true"></div>
+      <div id="overlay" class="overlay" aria-hidden="true">
+        <img id="overlayImg" alt="" draggable="false">
+        <div class="reg" aria-hidden="true">
+          <i class="reg-c tl"></i><i class="reg-c tr"></i><i class="reg-c bl"></i><i class="reg-c br"></i>
+          <i class="reg-x"></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 12h16M12 4v16" stroke="currentColor" stroke-width="1.5" opacity=".5"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>
+        <span class="brand-name">Tracer</span>
+        <span id="camLabel" class="pill" aria-live="polite">Starting camera…</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnTorch" class="ib" hidden aria-pressed="false" title="Torch" aria-label="Toggle torch">
+          <svg viewBox="0 0 24 24"><path d="M8 3h8l-1 5h-6zM9 8h6v3l-1 10H10L9 11z"/></svg>
+        </button>
+        <button id="btnGrid" class="ib" aria-pressed="false" title="Grid" aria-label="Toggle grid">
+          <svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+        </button>
+        <button id="btnLock" class="ib" aria-pressed="false" title="Lock overlay" aria-label="Lock overlay position">
+          <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </button>
+        <button id="btnFlipCam" class="ib" title="Switch camera" aria-label="Switch camera">
+          <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M20 4v3h-3"/></svg>
+        </button>
+        <button id="btnFocus" class="ib" title="Hide controls" aria-label="Hide controls">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Empty state -->
+    <div id="empty" class="empty">
+      <button id="btnPickEmpty" class="paper" type="button">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 6h14l8 8v28H14z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M28 6v8h8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M19 30c3-6 7-6 10 0M19 34h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span class="paper-title">Pick a sketch to trace</span>
+        <span class="paper-sub">PNG, JPG or SVG from your phone</span>
+      </button>
+    </div>
+
+    <!-- Camera error -->
+    <div id="camError" class="camerror" hidden>
+      <p class="camerror-title">Camera unavailable</p>
+      <p id="camErrorMsg" class="camerror-msg">Allow camera access in your browser settings, then try again.</p>
+      <button id="btnRetryCam" class="btn btn-lamp" type="button">Try again</button>
+    </div>
+
+    <!-- Bottom control panel -->
+    <footer id="panel" class="panel">
+      <div class="panel-row">
+        <label class="btn btn-lamp file" for="file">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M5 20h14"/></svg>
+          <span id="fileLabel">Choose image</span>
+          <input id="file" type="file" accept="image/*" hidden>
+        </label>
+        <div class="seg">
+          <button id="btnFlipH" class="ib" aria-pressed="false" title="Mirror" aria-label="Mirror image"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 7l4 5-4 5zM19 7l-4 5 4 5z"/></svg></button>
+          <button id="btnInvert" class="ib" aria-pressed="false" title="Invert" aria-label="Invert colours"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+          <button id="btnReset" class="ib" title="Reset" aria-label="Reset position and size"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v5h5"/></svg></button>
+          <button id="btnRemove" class="ib" title="Remove" aria-label="Remove image"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+        </div>
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span class="ctrl-name">Opacity</span><output id="outOpacity" class="ctrl-val" for="opacity">60%</output></div>
+        <input id="opacity" class="range" type="range" min="0" max="100" step="1" value="60" aria-label="Overlay opacity">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span class="ctrl-name">Size</span><output id="outScale" class="ctrl-val" for="scale">70%</output></div>
+        <input id="scale" class="range" type="range" min="10" max="100" step="1" value="70" aria-label="Overlay size, percent of screen">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span class="ctrl-name">Rotate</span><output id="outRotate" class="ctrl-val" for="rotate">0°</output></div>
+        <input id="rotate" class="range range-centered" type="range" min="-180" max="180" step="1" value="0" aria-label="Overlay rotation">
+      </div>
+      <p class="hint">Drag to move · pinch to resize · twist to rotate</p>
+    </footer>
+
+    <button id="btnUnfocus" class="unfocus" hidden type="button">Show controls</button>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
