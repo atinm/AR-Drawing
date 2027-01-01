@@ -3,7 +3,7 @@
    - Google Fonts: stale-while-revalidate (type still loads offline after first visit)
    - Navigations: cached index.html fallback
    Bump VERSION on every deploy so clients pick up new files. */
-const VERSION = 'tracer-v1.0.0';
+const VERSION = 'tracer-v1.0.1';
 const SHELL = [
   './',
   './index.html',

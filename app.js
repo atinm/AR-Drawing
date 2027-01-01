@@ -33,14 +33,17 @@
 
   /* ---------- State ---------- */
   const defaults = () => ({
-    opacity: 0.6, size: 0.7, x: 0, y: 0, rot: 0, flip: 1, invert: 0, grid: false,
+    opacity: 0.6, size: 0.7, x: 0, y: 0, rot: 0, flip: 1, invert: 0, threeTone: false, grid: false,
   });
   let s = Object.assign(defaults(), loadSettings());
   let facing = 'environment';
   let stream = null;
   let track = null;
   let wakeLock = null;
+  let wakeLockPending = false;
   let objectUrl = null;
+  let threeToneUrl = null;
+  let imageToken = 0;
   let saveTimer = null;
   let regTimer = null;
 
@@ -75,6 +78,7 @@
     outs.rotate.value = Math.round(s.rot) + '°';
 
     $('btnFlipH').setAttribute('aria-pressed', s.flip === -1);
+    $('btnThreeTone').setAttribute('aria-pressed', Boolean(s.threeTone));
     $('btnInvert').setAttribute('aria-pressed', s.invert === 1);
     $('btnGrid').setAttribute('aria-pressed', s.grid);
     grid.hidden = !s.grid;
@@ -206,42 +210,146 @@
   /* Keep the screen awake while tracing */
   async function requestWakeLock() {
     if (!('wakeLock' in navigator)) return;
+    if (document.visibilityState !== 'visible') return;
+    if (wakeLockPending || (wakeLock && !wakeLock.released)) return;
+    wakeLockPending = true;
     try {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    } catch { /* low battery or not allowed */ }
+      const sentinel = await navigator.wakeLock.request('screen');
+      wakeLock = sentinel;
+      sentinel.addEventListener('release', () => {
+        if (wakeLock === sentinel) wakeLock = null;
+      });
+    } catch { /* low battery, policy, or awaiting user gesture */ }
+    finally {
+      wakeLockPending = false;
+    }
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      if (!wakeLock) requestWakeLock();
+      requestWakeLock();
       if (!stream || track?.readyState === 'ended') startCamera();
     }
   });
+  window.addEventListener('pageshow', () => requestWakeLock());
+  window.addEventListener('focus', () => requestWakeLock());
+  // Retry on user interaction in case a prior request was blocked or released
+  ['pointerdown', 'keydown'].forEach((evt) => {
+    document.addEventListener(evt, () => {
+      if (!wakeLock || wakeLock.released) requestWakeLock();
+    }, { passive: true });
+  });
 
   /* ---------- Image ---------- */
+  const THREE_TONE = {
+    maxDim: 1200,
+    loCut: 85,
+    hiCut: 170,
+    light: 212, // light grey wash
+    dark: 108,  // dark grey wash
+    black: 16,  // black wash
+  };
+
+  function revokeImageUrls() {
+    if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+    if (threeToneUrl) { URL.revokeObjectURL(threeToneUrl); threeToneUrl = null; }
+  }
+
+  function buildThreeTone(srcUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        if (!iw || !ih) { reject(new Error('Invalid image size')); return; }
+
+        const scale = Math.min(1, THREE_TONE.maxDim / Math.max(iw, ih));
+        const w = Math.max(1, Math.round(iw * scale));
+        const h = Math.max(1, Math.round(ih * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) { reject(new Error('Canvas unavailable')); return; }
+
+        // Slight blur merges fine noise/texture into broad paintable wash shapes
+        const blurPx = clamp(Math.round(Math.max(w, h) * 0.0025), 1, 3);
+        ctx.filter = `blur(${blurPx}px)`;
+        ctx.drawImage(img, 0, 0, w, h);
+        ctx.filter = 'none';
+
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const d = imageData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 16) continue;
+          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const v = lum < THREE_TONE.loCut
+            ? THREE_TONE.black
+            : lum < THREE_TONE.hiCut
+              ? THREE_TONE.dark
+              : THREE_TONE.light;
+          d[i] = v;
+          d[i + 1] = v;
+          d[i + 2] = v;
+        }
+        ctx.putImageData(imageData, 0, 0);
+
+        canvas.toBlob((blob) => {
+          if (blob) resolve(URL.createObjectURL(blob));
+          else reject(new Error('Could not render 3-tone image'));
+        }, 'image/png');
+      };
+      img.onerror = () => reject(new Error('Could not load image'));
+      img.src = srcUrl;
+    });
+  }
+
+  async function applyOverlaySource(token = imageToken, onReady = null) {
+    if (!objectUrl) return;
+    let src = objectUrl;
+    if (s.threeTone) {
+      if (!threeToneUrl) {
+        try {
+          const built = await buildThreeTone(objectUrl);
+          if (token !== imageToken) { URL.revokeObjectURL(built); return; }
+          threeToneUrl = built;
+        } catch {
+          if (token !== imageToken) return;
+          toast('Could not apply 3-tone wash', true);
+          s.threeTone = false;
+          render(); persist();
+        }
+      }
+      if (s.threeTone && threeToneUrl) src = threeToneUrl;
+    }
+    if (token !== imageToken) return;
+    overlayImg.onload = () => {
+      app.dataset.state = 'ready';
+      fileLabel.textContent = 'Change image';
+      if (onReady) onReady();
+      render();
+    };
+    overlayImg.onerror = () => toast('Could not open that image', true);
+    overlayImg.src = src;
+  }
+
   function setImage(blob, name) {
     if (!blob || !blob.type.startsWith('image/')) {
       toast('That file is not an image', true);
       return;
     }
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    imageToken += 1;
+    revokeImageUrls();
     objectUrl = URL.createObjectURL(blob);
-    overlayImg.onload = () => {
-      app.dataset.state = 'ready';
-      fileLabel.textContent = 'Change image';
-      flashReg();
-      render();
-    };
-    overlayImg.onerror = () => toast('Could not open that image', true);
-    overlayImg.src = objectUrl;
     if (name) overlayImg.alt = name;
+    applyOverlaySource(imageToken, flashReg);
     idbSet('overlay', blob).catch(() => {});
   }
 
   function removeImage() {
+    imageToken += 1;
     overlayImg.removeAttribute('src');
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-    objectUrl = null;
+    revokeImageUrls();
     app.dataset.state = 'empty';
     fileLabel.textContent = 'Choose image';
     fileInput.value = '';
@@ -372,6 +480,12 @@
   $('btnRemove').addEventListener('click', removeImage);
   $('btnReset').addEventListener('click', resetTransform);
   $('btnFlipH').addEventListener('click', () => { s.flip = s.flip === 1 ? -1 : 1; render(); persist(); flashReg(); });
+  $('btnThreeTone').addEventListener('click', () => {
+    s.threeTone = !s.threeTone;
+    render(); persist();
+    applyOverlaySource(imageToken);
+    toast(s.threeTone ? '3-tone wash on' : 'Original tones');
+  });
   $('btnInvert').addEventListener('click', () => { s.invert = s.invert ? 0 : 1; render(); persist(); });
   $('btnGrid').addEventListener('click', () => { s.grid = !s.grid; render(); persist(); });
   $('btnLock').addEventListener('click', () => {
@@ -422,6 +536,7 @@
     const map = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (map[e.key]) { e.preventDefault(); s.x += map[e.key][0]; s.y += map[e.key][1]; render(); persist(); flashReg(); }
     else if (e.key === 'r') resetTransform();
+    else if (e.key === 't') $('btnThreeTone').click();
     else if (e.key === 'l') $('btnLock').click();
     else if (e.key === 'g') $('btnGrid').click();
     else if (e.key === 'f') setFocus(app.dataset.focus !== 'on');
@@ -450,6 +565,7 @@
   app.dataset.focus = 'off';
   app.dataset.lock = 'off';
   render();
+  requestWakeLock();
   startCamera('environment');
   idbGet('overlay').then((blob) => {
     if (blob) { setImage(blob); toast('Restored your last sketch'); }

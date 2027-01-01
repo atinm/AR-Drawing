@@ -406,6 +406,14 @@ svg { display: block; }
 /* =============================================
    Responsive / landscape / motion
    ============================================= */
+@media (max-width: 420px) {
+  .panel { padding: 11px 10px 10px; }
+  .panel-row { gap: 6px; }
+  .panel-row .btn { padding: 0 10px; gap: 6px; font-size: 13px; }
+  .panel-row .btn svg { width: 16px; height: 16px; }
+  .seg .ib { width: 34px; height: 38px; }
+  .seg .ib svg { width: 19px; height: 19px; }
+}
 @media (orientation: landscape) and (max-height: 480px) {
   .panel {
     left: auto; right: calc(var(--sar) + 10px); bottom: calc(var(--sab) + 10px);

@@ -18,7 +18,7 @@ A lightweight AR drawing and tracing projector for your phone. Point the camera 
 - Opacity (0–100%), size (10–100% of the screen) and rotation sliders
 - Drag to move, pinch to resize, twist to rotate. Gestures land on the camera surface, never on the image
 - Lock the overlay so accidental touches don't move it
-- Mirror, invert colours, 8×8 grid, torch (when the camera supports it)
+- Mirror, 3-tone grayscale wash (light grey, dark grey, black), invert colours, 8×8 grid, torch (when the camera supports it)
 - Focus mode hides all chrome for a clean view
 - Screen stays awake while the app is open
 - Your last sketch and settings are restored when you reopen the app
@@ -75,10 +75,10 @@ python tools/make-icons.py
 
 ## Keyboard (desktop)
 
-Arrow keys nudge (Shift for 10px), `r` reset, `l` lock, `g` grid, `f` focus mode, `Esc` exit focus, mouse wheel resizes. Drop or paste an image anywhere.
+Arrow keys nudge (Shift for 10px), `r` reset, `t` 3-tone wash, `l` lock, `g` grid, `f` focus mode, `Esc` exit focus, mouse wheel resizes. Drop or paste an image anywhere.
 
 ## Browser notes
 
 - The rear camera is requested first with `facingMode: environment`, falling back to any camera on laptops.
 - The torch button only appears when the active camera track reports `torch` in its capabilities (Android Chrome, rear camera).
-- iOS Safari does not support the Screen Wake Lock API; the screen may dim according to system settings.
+- The app requests a Screen Wake Lock on launch and re-requests it when returning to the app or interacting with it. On older browsers (before iOS 16.4, or standalone PWAs before iOS 18.4) or in Low Power Mode, the OS may still dim the screen according to system settings.
